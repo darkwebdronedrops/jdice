@@ -1,0 +1,572 @@
+[
+  {
+    "id": "G001",
+    "en": "The man sees the woman.",
+    "expected_jbo": "lo nanmu cu viska lo ninmu",
+    "expected_queries": [],
+    "uncertain": false
+  },
+  {
+    "id": "G002",
+    "en": "I gave the book to Mary.",
+    "expected_jbo": "mi pu dunda lo cukta la meris.",
+    "expected_queries": [],
+    "uncertain": false
+  },
+  {
+    "id": "G003",
+    "en": "I gave Mary the book.",
+    "expected_jbo": "mi pu dunda lo cukta la meris.",
+    "expected_queries": [],
+    "uncertain": false
+  },
+  {
+    "id": "G004",
+    "en": "You eat the apple.",
+    "expected_jbo": "do citka lo plise",
+    "expected_queries": [],
+    "uncertain": false
+  },
+  {
+    "id": "G005",
+    "en": "The dog runs.",
+    "expected_jbo": "lo gerku cu bajra",
+    "expected_queries": [],
+    "uncertain": false
+  },
+  {
+    "id": "G006",
+    "en": "The woman loves the man.",
+    "expected_jbo": "lo ninmu cu prami lo nanmu",
+    "expected_queries": [],
+    "uncertain": false
+  },
+  {
+    "id": "G007",
+    "en": "I went to the store.",
+    "expected_jbo": "mi pu klama lo zarci",
+    "expected_queries": [],
+    "uncertain": false
+  },
+  {
+    "id": "G008",
+    "en": "The child sleeps.",
+    "expected_jbo": "lo verba cu sipna",
+    "expected_queries": [],
+    "uncertain": false
+  },
+  {
+    "id": "G009",
+    "en": "The man killed the spider.",
+    "expected_jbo": "lo nanmu pu catra lo jukni",
+    "expected_queries": [],
+    "uncertain": false
+  },
+  {
+    "id": "G010",
+    "en": "We drank the milk.",
+    "expected_jbo": "mi'a pu pinxe lo ladru",
+    "expected_queries": [],
+    "uncertain": false
+  },
+  {
+    "id": "G011",
+    "en": "I wrote a letter.",
+    "expected_jbo": "mi pu ciska lo xatra",
+    "expected_queries": [],
+    "uncertain": false
+  },
+  {
+    "id": "G012",
+    "en": "The cat caught the mouse.",
+    "expected_jbo": "lo mlatu pu kavbu lo smacu",
+    "expected_queries": [],
+    "uncertain": false
+  },
+  {
+    "id": "G013",
+    "en": "The children played.",
+    "expected_jbo": "lo verba pu kelci",
+    "expected_queries": [],
+    "uncertain": false
+  },
+  {
+    "id": "G014",
+    "en": "The bird sings.",
+    "expected_jbo": "lo cipni cu sanga",
+    "expected_queries": [],
+    "uncertain": false
+  },
+  {
+    "id": "G015",
+    "en": "I hear the music.",
+    "expected_jbo": "mi tirna lo zgike",
+    "expected_queries": [],
+    "uncertain": false
+  },
+  {
+    "id": "G016",
+    "en": "The student learned Lojban.",
+    "expected_jbo": "lo tadni pu cilre fi la lojban.",
+    "expected_queries": [],
+    "uncertain": false
+  },
+  {
+    "id": "G017",
+    "en": "The man sits on the chair.",
+    "expected_jbo": "lo nanmu cu zutse lo stizu",
+    "expected_queries": [],
+    "uncertain": false
+  },
+  {
+    "id": "G018",
+    "en": "The man carried the box.",
+    "expected_jbo": "lo nanmu pu bevri lo tanxe",
+    "expected_queries": [],
+    "uncertain": false
+  },
+  {
+    "id": "G019",
+    "en": "The woman threw the ball.",
+    "expected_jbo": "lo ninmu pu renro lo bolci",
+    "expected_queries": [],
+    "uncertain": false
+  },
+  {
+    "id": "G020",
+    "en": "I bought the car from Mary.",
+    "expected_jbo": "mi pu te vecnu lo karce la meris.",
+    "expected_queries": [],
+    "uncertain": false
+  },
+  {
+    "id": "G021",
+    "en": "I saw the man with the knife.",
+    "expected_jbo": "mi pu viska lo nanmu pi'o lo dakfu",
+    "expected_queries": [
+      {
+        "span": "with the knife",
+        "type": "instrument-vs-possession"
+      }
+    ],
+    "uncertain": false
+  },
+  {
+    "id": "G022",
+    "en": "She hit the man with the cup.",
+    "expected_jbo": "lo ninmu pu darxi lo nanmu lo kabri",
+    "expected_queries": [
+      {
+        "span": "with the cup",
+        "type": "instrument-place-vs-modal"
+      }
+    ],
+    "uncertain": false
+  },
+  {
+    "id": "G023",
+    "en": "He killed the spider with a knife.",
+    "expected_jbo": "lo nanmu pu catra lo jukni lo dakfu",
+    "expected_queries": [
+      {
+        "span": "with a knife",
+        "type": "method-place-vs-instrument-modal"
+      }
+    ],
+    "uncertain": false
+  },
+  {
+    "id": "G024",
+    "en": "The man ate the bread in the house.",
+    "expected_jbo": "lo nanmu pu citka lo nanba ne'i lo zdani",
+    "expected_queries": [
+      {
+        "span": "in the house",
+        "type": "pp-attachment"
+      }
+    ],
+    "uncertain": true
+  },
+  {
+    "id": "G025",
+    "en": "I read the letter in the park.",
+    "expected_jbo": "mi pu tcidu lo xatra bu'u lo panka",
+    "expected_queries": [
+      {
+        "span": "in the park",
+        "type": "pp-attachment"
+      }
+    ],
+    "uncertain": true
+  },
+  {
+    "id": "G026",
+    "en": "A man is at the door.",
+    "expected_jbo": "su'o lo nanmu cu zvati lo vorme",
+    "expected_queries": [
+      {
+        "span": "A man",
+        "type": "indefinite-article-mapping"
+      }
+    ],
+    "uncertain": true
+  },
+  {
+    "id": "G027",
+    "en": "The moon is beautiful.",
+    "expected_jbo": "le lunra cu melbi",
+    "expected_queries": [
+      {
+        "span": "The moon",
+        "type": "descriptor-le-vs-lo"
+      }
+    ],
+    "uncertain": true
+  },
+  {
+    "id": "G028",
+    "en": "The men carried the box.",
+    "expected_jbo": "lo nanmu cu bevri lo tanxe",
+    "expected_queries": [
+      {
+        "span": "The men",
+        "type": "collective-vs-distributive"
+      }
+    ],
+    "uncertain": true
+  },
+  {
+    "id": "G029",
+    "en": "He can swim.",
+    "expected_jbo": "lo nanmu cu ka'e limna",
+    "expected_queries": [
+      {
+        "span": "can",
+        "type": "capability-modal-flavor"
+      }
+    ],
+    "uncertain": true
+  },
+  {
+    "id": "G030",
+    "en": "You must go.",
+    "expected_jbo": "do bilga lo nu do klama",
+    "expected_queries": [
+      {
+        "span": "must",
+        "type": "obligation-rendering"
+      }
+    ],
+    "uncertain": true
+  },
+  {
+    "id": "G031",
+    "en": "Mary is a teacher.",
+    "expected_jbo": "la meris. me lo ctuca",
+    "expected_queries": [
+      {
+        "span": "is a teacher",
+        "type": "predicate-membership"
+      }
+    ],
+    "uncertain": true
+  },
+  {
+    "id": "G032",
+    "en": "He cooked the meal for Mary.",
+    "expected_jbo": "lo nanmu pu jukpa lo sanmi",
+    "expected_queries": [
+      {
+        "span": "for Mary",
+        "type": "benefactive-vs-purpose"
+      }
+    ],
+    "uncertain": true
+  },
+  {
+    "id": "G033",
+    "en": "John taught the children Lojban.",
+    "expected_jbo": "la djan. pu ctuca lo verba zo'e fo la lojban.",
+    "expected_queries": [
+      {
+        "span": "Lojban",
+        "type": "subject-vs-language-of-instruction"
+      }
+    ],
+    "uncertain": true
+  },
+  {
+    "id": "G034",
+    "en": "She went to the store with her brother.",
+    "expected_jbo": "lo ninmu joi lo bruna pu klama lo zarci",
+    "expected_queries": [
+      {
+        "span": "with her brother",
+        "type": "accompaniment-vs-instrument"
+      }
+    ],
+    "uncertain": true
+  },
+  {
+    "id": "G035",
+    "en": "I want the apple.",
+    "expected_jbo": "mi djica lo nu mi citka lo plise",
+    "expected_queries": [
+      {
+        "span": "want the apple",
+        "type": "want-object-reframe"
+      }
+    ],
+    "uncertain": true
+  },
+  {
+    "id": "G036",
+    "en": "He read the book.",
+    "expected_jbo": "lo nanmu pu tcidu lo cukta",
+    "expected_queries": [
+      {
+        "span": "read",
+        "type": "tense-lexical-ambiguity"
+      }
+    ],
+    "uncertain": true
+  },
+  {
+    "id": "G037",
+    "en": "I used the key to open the door.",
+    "expected_jbo": "mi pu pilno lo ckiku lo nu lo vorme cu kalri",
+    "expected_queries": [
+      {
+        "span": "to open the door",
+        "type": "purpose-clause-scope"
+      }
+    ],
+    "uncertain": true
+  },
+  {
+    "id": "G038",
+    "en": "There is a key on the table.",
+    "expected_jbo": "su'o lo ckiku cu cpana lo jubme",
+    "expected_queries": [
+      {
+        "span": "on the table",
+        "type": "locative-predicate-choice"
+      }
+    ],
+    "uncertain": true
+  },
+  {
+    "id": "G039",
+    "en": "You may go.",
+    "expected_jbo": "do ka'e klama",
+    "expected_queries": [
+      {
+        "span": "may",
+        "type": "permission-vs-possibility"
+      }
+    ],
+    "uncertain": true
+  },
+  {
+    "id": "G040",
+    "en": "John and Mary came.",
+    "expected_jbo": "la djan. e la meris. pu klama",
+    "expected_queries": [
+      {
+        "span": "John and Mary",
+        "type": "connective-choice"
+      }
+    ],
+    "uncertain": true
+  },
+  {
+    "id": "G041",
+    "en": "Every man loves a woman.",
+    "expected_jbo": "ro lo nanmu cu prami su'o lo ninmu",
+    "expected_queries": [
+      {
+        "span": "Every man ... a woman",
+        "type": "quantifier-scope"
+      }
+    ],
+    "uncertain": true
+  },
+  {
+    "id": "G042",
+    "en": "Nobody came.",
+    "expected_jbo": "no lo prenu cu pu klama",
+    "expected_queries": [
+      {
+        "span": "Nobody",
+        "type": "neg-quantifier-rendering"
+      }
+    ],
+    "uncertain": true
+  },
+  {
+    "id": "G043",
+    "en": "I didn't see any dog.",
+    "expected_jbo": "mi na pu viska su'o lo gerku",
+    "expected_queries": [
+      {
+        "span": "didn't ... any",
+        "type": "negation-quantifier-scope"
+      }
+    ],
+    "uncertain": true
+  },
+  {
+    "id": "G044",
+    "en": "All the boys didn't come.",
+    "expected_jbo": "ro lo nanla cu na pu klama",
+    "expected_queries": [
+      {
+        "span": "All ... didn't",
+        "type": "negation-scope"
+      }
+    ],
+    "uncertain": true
+  },
+  {
+    "id": "G045",
+    "en": "Two men carried the box.",
+    "expected_jbo": "re lo nanmu cu bevri lo tanxe",
+    "expected_queries": [
+      {
+        "span": "Two men",
+        "type": "exactly-vs-at-least-two"
+      }
+    ],
+    "uncertain": true
+  },
+  {
+    "id": "G046",
+    "en": "I ate both apples.",
+    "expected_jbo": "mi pu citka re lo plise",
+    "expected_queries": [
+      {
+        "span": "both apples",
+        "type": "both-mapping"
+      }
+    ],
+    "uncertain": true
+  },
+  {
+    "id": "G047",
+    "en": "Few men came.",
+    "expected_jbo": "me'i ro lo nanmu cu pu klama",
+    "expected_queries": [
+      {
+        "span": "Few",
+        "type": "vague-quantifier"
+      }
+    ],
+    "uncertain": true
+  },
+  {
+    "id": "G048",
+    "en": "Every student read two books.",
+    "expected_jbo": "ro lo tadni pu tcidu re lo cukta",
+    "expected_queries": [
+      {
+        "span": "Every student ... two books",
+        "type": "nested-quantifier-scope"
+      }
+    ],
+    "uncertain": true
+  },
+  {
+    "id": "G049",
+    "en": "She never eats meat.",
+    "expected_jbo": "lo ninmu cu no roi citka lo rectu",
+    "expected_queries": [
+      {
+        "span": "never",
+        "type": "negation-frequency"
+      }
+    ],
+    "uncertain": true
+  },
+  {
+    "id": "G050",
+    "en": "More than two men came.",
+    "expected_jbo": "za'u re lo nanmu cu pu klama",
+    "expected_queries": [
+      {
+        "span": "More than two",
+        "type": "cardinal-comparison"
+      }
+    ],
+    "uncertain": true
+  },
+  {
+    "id": "G051",
+    "en": "I know that he left.",
+    "expected_jbo": null,
+    "expected_queries": [],
+    "uncertain": false
+  },
+  {
+    "id": "G052",
+    "en": "Give me the book.",
+    "expected_jbo": null,
+    "expected_queries": [],
+    "uncertain": false
+  },
+  {
+    "id": "G053",
+    "en": "He kicked the bucket.",
+    "expected_jbo": null,
+    "expected_queries": [],
+    "uncertain": false
+  },
+  {
+    "id": "G054",
+    "en": "The man who came left.",
+    "expected_jbo": null,
+    "expected_queries": [],
+    "uncertain": false
+  },
+  {
+    "id": "G055",
+    "en": "Did you see the woman?",
+    "expected_jbo": null,
+    "expected_queries": [],
+    "uncertain": false
+  },
+  {
+    "id": "G056",
+    "en": "If it rains, I will stay home.",
+    "expected_jbo": null,
+    "expected_queries": [],
+    "uncertain": false
+  },
+  {
+    "id": "G057",
+    "en": "She runs faster than me.",
+    "expected_jbo": null,
+    "expected_queries": [],
+    "uncertain": false
+  },
+  {
+    "id": "G058",
+    "en": "Having finished the work, he went home.",
+    "expected_jbo": null,
+    "expected_queries": [],
+    "uncertain": false
+  },
+  {
+    "id": "G059",
+    "en": "The early bird catches the worm.",
+    "expected_jbo": null,
+    "expected_queries": [],
+    "uncertain": false
+  },
+  {
+    "id": "G060",
+    "en": "I am being followed.",
+    "expected_jbo": null,
+    "expected_queries": [],
+    "uncertain": false
+  }
+]
