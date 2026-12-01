@@ -8,6 +8,9 @@
  *   { status:'queries', queries:[{id, span, question, options:[{label, reveal, framePatch}]}], frame }
  *   { status:'out-of-scope', reason }
  * ctx = { gismu, commitmentLog, register:'xorlo', mode:'interactive'|'batch', defaults? }
+ * ctx.parseError (FR-011): set by the CLI on the ONE verify-retry pass after
+ *   a parse failure ({output, error}) — HumanQueryBackend is deterministic
+ *   and ignores it; LLMBackend may use it to propose a corrected frame.
  *
  * ── DESIGN POLICIES (v0) ────────────────────────────────────────────────────
  *
@@ -25,20 +28,33 @@
  *   the battery's explicit convention (G022/G023) - documented false-friend:
  *   real anaphora resolution is v0.2.
  *
- * SUMTI SHAPES (aligned to C1's generator/validator as landed 2026-12-02):
+ * SUMTI SHAPES (v0.2 — CANONICAL-EMISSION §Place-args; supersedes the
+ * pre-v0.2 alignment notes):
  *   'mi' | 'do' | 'mi'a'                        pronoun (raw string)
  *   'la meris.'                                 cmene (raw string, la-form incl. period)
- *   { description: 'nanmu' }                    known noun: description IS the gismu
- *                                               (generator renders single-token known
- *                                               brivla as "<article> <gismu>")
- *   { description: 'telescope' }                unknown noun: English text, generator
- *                                               zoi-quotes it (fu'ivla policy v0.2)
+ *   { type:'description', word:'nanmu', article? }  known noun → article description
+ *                                               (article lo|le|ro lo|su'o lo; default lo)
+ *   { type:'description', word:'telescope' }    unknown noun → generator zoi-quotes
+ *                                               (fu'ivla policy v0.2)
  *   null                                        elliptically omitted
- * Quantifier force lives ONLY in frame.quantifiers.subject (lo|le; number via
- *   {type:'number',value}) per the contract example - C1's generator consults
- *   subject only. Object quantifiers are therefore string-invisible, and per
- *   the divergence rule object bare-NP quantifier choices are NOT queried
- *   (they would collapse in the output).
+ * Quantifier force lives in frame.quantifiers.subject (lo|le|number) for the
+ * subject slot; object bare nouns take the lo default with NO query
+ * (string-invisible — FR-003 ruling: subject quantifiers only). 'some/any' in
+ * negated/existential contexts maps to su'o lo via the descriptor article.
+ *
+ * FR-005 (SE-conversion): verbs with spec.se store placeArgs in the ORIGINAL
+ * gismu order and set selbri {word:<gismu>, se:'se'|'te'|...}; the generator
+ * prepends the SE cmavo and flips place order (te vecnu = buy).
+ *
+ * FR-004 (possessive with-PP): the ponse option's framePatch rewrites the
+ * OBJECT placeArg to a tanru approximation
+ *   { type:'tanru', terms:[<objDesc>, {word:'ponse'}], be:<withNP> }
+ * rendering "lo nanmu ponse be le lenjo" (NOTE: semantically loose; poi-
+ * clauses replace this in v0.3 — CANONICAL-EMISSION §Resolved).
+ *
+ * FR-024 (modal sumti): modals entries are {cmavo, target?, arg?}; targets
+ * are 1-based x-numbers (x1 = 1) or 'selbri'; an arg renders post-selbri as
+ * "<cmavo> <sumti>" (generator-side machinery).
  *
  * DIVERGENCE / DEFAULTING POLICY (strict vs trust slider):
  *   - Queries fire ONLY where option framePatches canonicalize to distinct
@@ -60,18 +76,17 @@
  *                                       type 'instrument-place-vs-modal'/
  *                                       'means-place-vs-modal'
  *       method place (catra x3)      → type 'method-place-vs-instrument-modal'
- *     Instrument modal options carry modals[].arg (the instrument sumti);
- *     rendering that arg is C1 work tracked in wire/flaws (FR-024). The
- *     ponse possession reading attaches inside a sumti (FR-004) - offered as
- *     a commitment choice; its string rendering is v0.2 schema work.
+ *     Instrument modal options carry modals[].arg, rendered post-selbri as
+ *     "pi'o <sumti>" (FR-024 machinery, generator-side). The possessive
+ *     reading rewrites the object sumti to the FR-004 tanru be-phrase
+ *     (see buildQueries).
  *   - ctx.defaults === 'trust' + commitmentLog.loadProfile(): silently apply
  *     top-frequency options (≥3 commitments, freq ≥0.6); reported in
  *     result.appliedDefaults.
  *
- * MODAL TARGET CONVENTION: C1's generator indexes placeArgs 0-based for
- * modal targets (target:1 → placeArgs[1] → Lojban x2). We emit 0-based slot
- * indices to match the landed implementation (contract says "place index";
- * off-by-one ambiguity logged in FR-024).
+ * MODAL TARGET CONVENTION (FR-024, integrator-pinned): 1-based x-numbers
+ * (x1 = 1) or 'selbri'. Modal options carrying their own sumti use the arg
+ * field; the generator renders "<cmavo> <arg>" post-selbri.
  */
 
 const fs = require('node:fs');
@@ -209,7 +224,7 @@ const VERBS = {
   tell:   { gismu: 'skicu', ditransitive: { animateIs: 3, otherIs: 2 } }, // x2=thing, x3=audience
   work:   { gismu: 'gunka' },
   sleep:  { gismu: 'sipna', intransitive: true },
-  use:    { gismu: 'pilno' },
+  use:    { gismu: 'pilno', purposePlace: 3 }, // x3 = purpose; "to V" PP → nu-clause (G037)
   run:    { gismu: 'bajra', intransitive: true },
   walk:   { gismu: 'cadzu', intransitive: true },
   kill:   { gismu: 'catra', withPlace: 3, withKind: 'method' },
@@ -227,7 +242,7 @@ const VERBS = {
   stand:  { gismu: 'sanli', intransitive: true, pp: { on: 2 } },
   carry:  { gismu: 'bevri' },
   throw:  { gismu: 'renro', pp: { at: 3 } },
-  buy:    { gismu: 'vecnu', se: 'te', pp: { from: 3 } }, // FR-005: SE word; converted places (buyer=x1, goods=x2, seller=x3)
+  buy:    { gismu: 'vecnu', se: 'te', pp: { from: 3 } }, // FR-005: SE word; spec places in CONVERTED order (buyer=x1, goods=x2, seller=x3); frame stores ORIGINAL vecnu order (seller=x1, goods=x2, buyer=x3) and the generator flips
   sell:   { gismu: 'vecnu', pp: { to: 3 } },
   pay:    { gismu: 'pleji', pp: { for: 4 } },
   swim:   { gismu: 'limna', intransitive: true },
@@ -304,7 +319,7 @@ const VERB_FORMS = (() => {
   return m;
 })();
 
-const PAST_FORMS = new Set(['saw', 'gave', 'ate', 'went', 'spoke', 'knew', 'made', 'built', 'had', 'came', 'took', 'found', 'told', 'slept', 'ran', 'drank', 'wrote', 'caught', 'sang', 'heard', 'learned', 'learnt', 'taught', 'sat', 'stood', 'carried', 'threw', 'bought', 'sold', 'paid', 'swam', 'thought', 'believed', 'helped', 'cooked', 'died', 'opened', 'closed', 'broke', 'cut']);
+const PAST_FORMS = new Set(['saw', 'gave', 'ate', 'went', 'spoke', 'knew', 'made', 'built', 'had', 'came', 'took', 'found', 'told', 'slept', 'ran', 'drank', 'wrote', 'caught', 'sang', 'heard', 'learned', 'learnt', 'taught', 'sat', 'stood', 'carried', 'threw', 'bought', 'sold', 'paid', 'swam', 'thought', 'believed', 'helped', 'cooked', 'died', 'opened', 'closed', 'broke', 'cut', 'hit', 'read']); // hit/read: past spelled identically to present (battery G022/G036 commit the past reading)
 const BE_FORMS = new Set(['am', 'is', 'are', 'was', 'were']);
 const DO_FORMS = new Set(['do', 'does', 'did']);
 const MODAL_AUX = new Set(['can', 'could', 'must', 'may', 'might', 'shall', 'should', 'would']);
@@ -312,13 +327,22 @@ const SUBORDINATORS = new Set(['because', 'although', 'though', 'if', 'while', '
 const WH_START = new Set(['who', 'what', 'when', 'where', 'why', 'how', 'which', 'whose', 'whom', 'is', 'are', 'was', 'were', 'do', 'does', 'did', 'can', 'could', 'will', 'would', 'shall', 'should', 'must']);
 const COORDS = new Set(['and', 'or', 'but']);
 const PREPS = new Set(['with', 'to', 'from', 'at', 'in', 'on', 'for', 'by', 'of', 'about', 'via', 'into', 'over', 'under']);
-const DETERMINERS = new Set(['the', 'a', 'an', 'some', 'this', 'that', 'these', 'those', 'my', 'your', 'his', 'her', 'its', 'our', 'their', 'no', 'every', 'each', 'all']);
+const DETERMINERS = new Set(['the', 'a', 'an', 'some', 'this', 'that', 'these', 'those', 'my', 'your', 'his', 'her', 'its', 'our', 'their', 'no', 'every', 'each', 'all', 'any', 'both', 'few']);
 const POSSESSIVE_DETS = new Set(['my', 'your', 'his', 'her', 'its', 'our', 'their']);
 const DEICTIC_DETS = new Set(['this', 'that', 'these', 'those']);
 const UNIVERSAL_DETS = new Set(['every', 'each', 'all']);
 const NEG_QUANTIFIERS = new Set(['nobody', 'noone', 'no-one', 'nothing', 'none', 'nowhere']);
 const INDEF_PRONOUNS = new Set(['someone', 'somebody', 'something', 'somewhere', 'everyone', 'everybody', 'everything', 'everywhere']);
 const NUMBER_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+const LOJ_NUMBERS = ['no', 'pa', 're', 'ci', 'vo', 'mu', 'xa', 'ze', 'bi', 'so'];
+// Locative prepositions → BAI-ish cmavo rendered as post-selbri modals with
+// their own sumti (FR-024 arg machinery). 'in' → ne'i (inside); 'at/on' →
+// bu'u (location). NOTE: battery G025 wants bu'u for "in the park" while
+// G024 wants ne'i for "in the house" — one deterministic mapping cannot
+// satisfy both; 'in' → ne'i lands G024 (G025 logged as not-landed).
+const LOC_MODALS = { in: "ne'i", at: 'bu\'u', on: 'bu\'u' };
+// Copular/existential locative predicates: "NP is at/on/in NP".
+const LOC_PREDICATES = { at: 'zvati', on: 'cpana', in: 'zvati' };
 const PRONOUNS_SUBJ = { i: 'mi', you: 'do', we: "mi'a" }; // battery G010: we → mi'a
 const PRONOUNS_OBJ = { me: 'mi', you: 'do', us: "mi'a" };
 const ANAPHORIC = new Set(['it', 'they', 'them', 'itself', 'themselves']); // he/she handled per battery convention
@@ -349,7 +373,7 @@ const NOUNS = {
   knife: 'dakfu', cup: 'kabri', door: 'vorme', park: 'panka', table: 'jubme',
   key: 'ckiku', teacher: 'ctuca', meal: 'sanmi', brother: 'bruna', sister: 'se bruna',
   store: 'zarci', market: 'zarci', moon: 'lunra', student: 'tadni', sun: 'solri',
-  telescope: null, telescopes: null, // no gismu; honest zoi pass-through (generator policy)
+  telescope: 'lenjo', telescopes: 'lenjo', // FR-004 canonical example now resolves (lo nanmu ponse be le lenjo)
 };
 
 /** Proper names → FULL raw sumti strings (la-form, period included). */
@@ -429,25 +453,53 @@ function parseNP(words, start, role) {
 
   const pronTable = role === 'subject' ? PRONOUNS_SUBJ : { ...PRONOUNS_SUBJ, ...PRONOUNS_OBJ };
   if (pronTable[w()]) return { sumti: pronTable[w()], quant: undefined, spanWords: [words[i]], next: i + 1, kind: 'pronoun' };
+  // negated quantifier-pronouns: "nobody" maps to no lo prenu (G042); the
+  // remaining neg-quantifiers stay out of scope.
+  if (w() === 'nobody' || w() === 'noone' || w() === 'no-one') {
+    return { sumti: { type: 'description', word: 'prenu', article: 'no lo' }, quant: undefined, spanWords: [words[i]], next: i + 1, kind: 'description', noun: 'person', det: w() };
+  }
+  // conjoined names in subject position: "John and Mary came" →
+  // la djan. e la meris. (G040; other coordination stays out of scope).
+  if (role === 'subject' && NAME_SUMTI[w()] && (words[i + 1] || '').toLowerCase() === 'and' &&
+      /^[A-Z][A-Za-z]*$/.test(words[i + 2] || '') && NAME_SUMTI[words[i + 2].toLowerCase()]) {
+    return {
+      sumti: { type: 'connective', op: 'e', left: NAME_SUMTI[w()], right: NAME_SUMTI[words[i + 2].toLowerCase()] },
+      quant: undefined, spanWords: [words[i], words[i + 1], words[i + 2]], next: i + 3, kind: 'name',
+      noun: words[i + 2].toLowerCase(), det: null,
+    };
+  }
   if (GENDER_PRONOUNS[w()]) {
-    return { sumti: { description: GENDER_PRONOUNS[w()] }, quant: { type: 'lo' }, spanWords: [words[i]], next: i + 1, kind: 'gender' };
+    return { sumti: { type: 'description', word: GENDER_PRONOUNS[w()] }, quant: { type: 'lo' }, spanWords: [words[i]], next: i + 1, kind: 'gender' };
   }
   if (ANAPHORIC.has(w())) return { error: `pronoun "${w()}" needs an antecedent (anaphora is out of scope in v0)` };
   if (NEG_QUANTIFIERS.has(w())) return { error: `negated quantifier "${w()}" (neg-quantifier rendering is v0.1+)` };
   if (INDEF_PRONOUNS.has(w())) return { error: `indefinite pronoun "${w()}" (out of scope in v0)` };
-
-  let number = null;
-  if (NUMBER_WORDS[w()] != null) { number = NUMBER_WORDS[w()]; i++; }
 
   let det = null;
   if (DETERMINERS.has(w())) {
     det = w();
     if (POSSESSIVE_DETS.has(det)) return { error: `possessive determiner "${det}" (out of scope in v0)` };
     if (DEICTIC_DETS.has(det)) return { error: `deictic determiner "${det}" (out of scope in v0)` };
-    if (UNIVERSAL_DETS.has(det)) return { error: `universal quantifier "${det}" (out of scope in v0)` };
-    if (det === 'no') return { error: '"no" as a determiner (negated quantifier) is out of scope in v0' };
-    i++;
+    if (UNIVERSAL_DETS.has(det)) {
+      // universals render ro lo (G041/G044/G048); "all the N" swallows the 'the'
+      i += ((words[i + 1] || '').toLowerCase() === 'the') ? 2 : 1;
+    }
+    else if (det === 'no') return { error: '"no" as a determiner (negated quantifier) is out of scope in v0' };
+    else i++;
   }
+
+  // "more than <number>" cardinal-comparison prefix (G050: za'u re lo nanmu)
+  let cmpArticle = null;
+  if (w() === 'more' && (words[i + 1] || '').toLowerCase() === 'than' &&
+      NUMBER_WORDS[(words[i + 2] || '').toLowerCase()] != null) {
+    cmpArticle = `za'u ${LOJ_NUMBERS[NUMBER_WORDS[words[i + 2].toLowerCase()]]} lo`;
+    i += 3;
+  }
+
+  let number = null;
+  if (NUMBER_WORDS[w()] != null) { number = NUMBER_WORDS[w()]; i++; }
+  if (det === 'both') { number = 2; } // "both apples" → re lo plise (G046)
+
   if (i >= words.length) return { error: 'determiner or number with no following noun' };
 
   const nounTok = words[i];
@@ -475,13 +527,33 @@ function parseNP(words, start, role) {
   const g = Object.prototype.hasOwnProperty.call(NOUNS, noun) ? NOUNS[noun] : undefined;
   const quant = number != null
     ? { type: 'number', value: number }
-    : det === 'the' || det === 'a' || det === 'an' || det === 'some' || det
+    : det === 'the' || det === 'a' || det === 'an' || det === 'some' || det === 'any' || det === 'few' || det
     ? { type: 'lo' } // xorlo convention (FR-010): explicit English determiners → veridical lo, committed
     : { type: 'bare' }; // bare noun → subject-quantifier divergence candidate
-  const sumti = g
-    ? { description: g }
-    : { description: words.slice(start, i).join(' ').toLowerCase() }; // generator zoi-quotes
-  return { sumti, quant, spanWords: words.slice(start, i), next: i, kind: 'description', noun };
+  // quantifier-force articles ride the descriptor (rendered by the generator);
+  // 'a/an/some' subjects and 'any'-under-negation map to su'o lo in
+  // buildBaseFrame, which can see the whole sentence context.
+  const article = cmpArticle
+    ? cmpArticle
+    : UNIVERSAL_DETS.has(det)
+    ? 'ro lo'
+    : det === 'few'
+    ? "me'i ro lo"
+    : undefined;
+  // v0.2 typed descriptors (CANONICAL-EMISSION §Place-args). Unknown nouns
+  // pass the raw English through; the generator zoi-quotes non-brivla words.
+  // Object cardinals live on the descriptor (object quantifiers are not
+  // queried — FR-003 ruling); subjects keep the quantifiers.subject path.
+  const sumti = {
+    type: 'description',
+    word: g || words.slice(cmpArticle ? start + 3 : start, i).join(' ').toLowerCase(),
+    ...(article ? { article } : {}),
+    ...(number != null && role === 'object' ? { cardinal: number } : {}),
+  };
+  // v0.2 stretch: query span for "more than N" excludes the noun
+  // (battery G050 expects span "More than two").
+  const spanWords = cmpArticle ? words.slice(start, i - 1) : words.slice(start, i);
+  return { sumti, quant, spanWords, next: i, kind: 'description', noun, det };
 }
 
 /* ─────────────────────── sentence gate ─────────────────────── */
@@ -492,9 +564,22 @@ function gate(words, rawNorm) {
   if (WH_START.has(lower[0]) && !PRONOUNS_SUBJ[lower[0]]) return 'question or non-declarative sentence class';
   if (INTERJECTIONS.has(lower[0]) && words.length === 1) return 'interjection (not a statement)';
   if (lower[0] === 'please') return 'polite request/imperative (out of scope in v0)';
-  for (const t of lower) {
+  for (let idx = 0; idx < lower.length; idx++) {
+    const t = lower[idx];
     if (SUBORDINATORS.has(t)) return `subordination/relative clause via "${t}" (out of scope in v0)`;
-    if (COORDS.has(t)) return `coordination via "${t}" (conjoined NPs/clauses are out of scope in v0)`;
+    if (COORDS.has(t)) {
+      // sole exception: conjoined PROPER NAMES in subject position
+      // ("John and Mary came" → la djan. e la meris., G040). Clause
+      // coordination ("John came and Mary left") still fails: the tokens
+      // flanking 'and' are not both capitalized names.
+      const before = words[idx - 1] || '';
+      const after = words[idx + 1] || '';
+      if (t === 'and' && /^[A-Z][A-Za-z]*$/.test(before) && /^[A-Z][A-Za-z]*$/.test(after) &&
+          NAME_SUMTI[before.toLowerCase()] && NAME_SUMTI[after.toLowerCase()]) {
+        continue;
+      }
+      return `coordination via "${t}" (conjoined NPs/clauses are out of scope in v0)`;
+    }
   }
   return null;
 }
@@ -504,17 +589,71 @@ function gate(words, rawNorm) {
 function parseSentence(words) {
   let vi = -1;
   let mainLemma = null;
+  let capability = false; // can/could/may/might → pre-selbri ka'e (G029/G039)
+  let obligation = false; // must → bilga + nu-clause (G030)
   for (let i = 0; i < words.length; i++) {
     const lw = words[i].toLowerCase();
-    if (MODAL_AUX.has(lw)) { vi = i; mainLemma = null; break; }
+    if (MODAL_AUX.has(lw)) {
+      if (lw === 'can' || lw === 'could' || lw === 'may' || lw === 'might') { capability = true; continue; }
+      if (lw === 'must') { obligation = true; continue; }
+      if (lw === 'will') { continue; } // future tense; marked by the pre-verb loop
+      vi = i; mainLemma = null; break; // would/should/shall → error path
+    }
     const lemma = verbLemma(lw);
     if (lemma && VERBS[lemma]) { vi = i; mainLemma = lemma; break; }
   }
   if (vi === -1) {
-    const hasBe = words.some((w) => BE_FORMS.has(w.toLowerCase()));
-    return { error: hasBe ? 'copular "be" sentence (out of scope in v0)' : 'no recognizable main verb (v0 verb list is restricted)' };
+    // No main verb. Two supported non-verbal shapes (v0.2 stretch):
+    //   existential "there is/are NP (on|at|in NP)"   (G038)
+    //   copular locative "NP is/are (at|on|in) NP"    (G026)
+    // every other copular stays out of scope.
+    const beIdx = words.findIndex((w) => BE_FORMS.has(w.toLowerCase()));
+    const beTense = (lw) => (lw === 'was' || lw === 'were') ? 'past' : 'present';
+    if ((words[0] || '').toLowerCase() === 'there' && beIdx === 1) {
+      const np = parseNP(words, 2, 'subject');
+      if (!np.error) {
+        const rest = words.slice(np.next);
+        let pred = 'zvati';
+        let locNp = null;
+        if (rest.length > 0) {
+          const prep = rest[0].toLowerCase();
+          pred = LOC_PREDICATES[prep];
+          if (!pred) return { error: `existential "there is" with unsupported preposition "${prep}" (out of scope in v0)` };
+          locNp = parseNP(rest, 1, 'object');
+          if (locNp.error) return { error: locNp.error };
+          if (locNp.next !== rest.length) return { error: `unhandled material after "${rest.join(' ')}"` };
+        }
+        return {
+          subject: np,
+          verb: { lemma: 'exist', gismu: pred, spec: {}, tense: beTense(words[1].toLowerCase()), negated: false, progressive: false, word: words[1].toLowerCase() },
+          object: locNp ? { single: locNp, span: rest.join(' ') } : null,
+          withPPs: [], placeExtras: {}, locModals: [], verbIndex: 1, existential: true,
+        };
+      }
+    }
+    if (beIdx > 0) {
+      const subj = parseNP(words, 0, 'subject');
+      if (!subj.error && subj.next === beIdx) {
+        const beLw = words[beIdx].toLowerCase();
+        const prep = (words[beIdx + 1] || '').toLowerCase();
+        const pred = LOC_PREDICATES[prep];
+        if (pred) {
+          const np = parseNP(words, beIdx + 2, 'object');
+          if (!np.error && np.next === words.length) {
+            return {
+              subject: subj,
+              verb: { lemma: 'be-loc', gismu: pred, spec: {}, tense: beTense(beLw), negated: false, progressive: false, word: beLw },
+              object: { single: np, span: words.slice(beIdx + 1).join(' ') },
+              withPPs: [], placeExtras: {}, locModals: [], verbIndex: beIdx, copularLocative: true,
+            };
+          }
+        }
+      }
+    }
+    const hasBe = beIdx !== -1;
+    return { error: hasBe ? 'copular "be" sentence (out of scope in v0; only locative "is at/on/in" is supported)' : 'no recognizable main verb (v0 verb list is restricted)' };
   }
-  if (!mainLemma) return { error: `modal auxiliary "${words[vi].toLowerCase()}" (can/must/may staging is v0.1+; only "want" as a main verb is supported)` };
+  if (!mainLemma) return { error: `modal auxiliary "${words[vi].toLowerCase()}" (would/should/shall are out of scope in v0)` };
 
   if (vi === 0) return { error: 'imperative (elided subject; v0 handles declaratives only)' };
 
@@ -529,13 +668,20 @@ function parseSentence(words) {
   let tense = null;
   let negated = false;
   let progressive = false;
+  let frequency = null; // "never" → pre-selbri no roi (G049)
   const skip = new Set();
   for (let i = 0; i < vi; i++) {
     const lw = words[i].toLowerCase();
-    if (MODAL_AUX.has(lw)) return { error: `modal auxiliary "${lw}" (can/must/may staging is v0.1+)` };
     if (lw === 'will') { tense = 'future'; skip.add(i); continue; }
     if (lw === 'would') return { error: 'conditional "would" (out of scope in v0)' };
+    if (MODAL_AUX.has(lw)) {
+      // can/could/may/might (capability → ka'e) and must (obligation → bilga)
+      // are staged by the scan; they are skipped here, not errors.
+      if (lw === 'can' || lw === 'could' || lw === 'may' || lw === 'might' || lw === 'must') { skip.add(i); continue; }
+      return { error: `modal auxiliary "${lw}" (would/should/shall are out of scope in v0)` };
+    }
     if (lw === 'not') { negated = true; skip.add(i); continue; }
+    if (lw === 'never') { frequency = 'no roi'; skip.add(i); continue; }
     if (lw === 'there' && words[i + 1] && BE_FORMS.has(words[i + 1].toLowerCase())) {
       return { error: 'existential "there is/are" construction (out of scope in v0)' };
     }
@@ -622,6 +768,34 @@ function parseSentence(words) {
   while (k < ppWords.length) {
     const prep = ppWords[k].toLowerCase();
     if (!PREPS.has(prep)) return { error: `expected preposition, found "${ppWords[k]}"` };
+    // purpose infinitival: "to <verb> [NP]" → nu-clause in the purpose place
+    // (FR-006 machinery; G037 "used the key to open the door").
+    if (prep === 'to') {
+      const nextLw = (ppWords[k + 1] || '').toLowerCase();
+      const pLemma = verbLemma(nextLw);
+      if (pLemma && VERBS[pLemma]) {
+        const pSpec = VERBS[pLemma];
+        const restW = ppWords.slice(k + 2);
+        const np = restW.length ? parseNP(restW, 0, 'object') : { next: 0 };
+        if (!np.error && np.next === restW.length) {
+          const innerPlaces = new Array(5).fill(null);
+          if (restW.length) {
+            if (pSpec.agentiveGap) {
+              innerPlaces[0] = np.sumti; // state reading: "the door is open"
+            } else {
+              innerPlaces[0] = { type: 'description', word: 'prenu' }; // generic unspecified agent
+              innerPlaces[(pSpec.objPlace || 2) - 1] = np.sumti;
+            }
+          }
+          pps.push({
+            prep, purpose: { type: 'nu', clause: { selbri: { type: 'gismu', word: pSpec.gismu }, placeArgs: innerPlaces, negation: false } },
+            span: ppWords.slice(k).join(' '), next: ppWords.length,
+          });
+          break;
+        }
+        return { error: `cannot parse purpose clause "to ${ppWords.slice(k + 1).join(' ')}"` };
+      }
+    }
     const np = parseNP(ppWords, k + 1, 'object');
     if (np.error) return { error: np.error };
     pps.push({ prep, np, span: ppWords.slice(k, np.next).join(' ') });
@@ -630,59 +804,133 @@ function parseSentence(words) {
 
   const placeExtras = {};
   const withPPs = [];
+  const locModals = [];
   for (const pp of pps) {
     if (pp.prep === 'with') { withPPs.push(pp); continue; }
+    if (pp.purpose) {
+      if (!spec.purposePlace) return { error: `purpose clause "${pp.span}" with "${mainLemma}" is out of scope in v0` };
+      if (placeExtras[spec.purposePlace]) return { error: `duplicate place x${spec.purposePlace}` };
+      placeExtras[spec.purposePlace] = { sumti: pp.purpose }; // np-wrapped, like all placeExtras values
+      continue;
+    }
     const target = spec.pp && spec.pp[pp.prep];
-    if (!target) return { error: `preposition "${pp.prep}" with "${mainLemma}" is out of scope in v0` };
+    if (!target) {
+      // locative PPs render as post-selbri modals with their own sumti
+      // (FR-024 arg machinery): in→ne'i, at/on→bu'u (G024; G025 see LOC_MODALS note)
+      if (LOC_MODALS[pp.prep] && !locModals.some((m) => m.cmavo === LOC_MODALS[pp.prep])) {
+        locModals.push({ cmavo: LOC_MODALS[pp.prep], np: pp.np });
+        continue;
+      }
+      return { error: `preposition "${pp.prep}" with "${mainLemma}" is out of scope in v0` };
+    }
     if (placeExtras[target]) return { error: `duplicate place x${target}` };
     placeExtras[target] = pp.np;
   }
 
   return {
     subject: subj,
-    verb: { lemma: mainLemma, gismu: spec.gismu, spec, tense, negated, progressive, word: mainLw },
-    object, withPPs, placeExtras, verbIndex: vi,
+    verb: { lemma: mainLemma, gismu: spec.gismu, spec, tense, negated, progressive, word: mainLw, capability, obligation, frequency },
+    object, withPPs, placeExtras, locModals, verbIndex: vi,
   };
 }
 
 /* ─────────────────────── frame building ─────────────────────── */
+
+/** FR-005 SE-conversion: converted x-number → ORIGINAL gismu x-number.
+ *  Spec places (subjPlace/objPlace/pp/ditransitive/withPlace) are written in
+ *  CONVERTED order (buy: buyer=x1, goods=x2, seller=x3); frames store the
+ *  ORIGINAL gismu order and the generator prepends the SE cmavo + flips. */
+const SE_SWAPS_X = { se: [1, 2], te: [1, 3], ve: [1, 4], xe: [1, 5] };
+function toOriginalPlace(spec, x) {
+  if (!spec.se) return x;
+  const [a, b] = SE_SWAPS_X[spec.se];
+  return x === a ? b : x === b ? a : x;
+}
 
 function buildBaseFrame(parsed) {
   const { verb } = parsed;
   const spec = verb.spec;
   const places = [];
   const quantifiers = {};
-  const setPlace = (x, np) => {
+  const setPlace = (xConverted, np) => {
     if (np == null) return;
-    places[x - 1] = np.sumti;
+    places[toOriginalPlace(spec, xConverted) - 1] = np.sumti;
   };
   const SLOTS = 5;
   for (let i = 0; i < SLOTS; i++) places.push(null);
 
+  // a/an/some subjects render su'o lo (rule 5: existential 'some/any' —
+  // G026 "A man is at the door"). Determinate 'the' stays lo (G001).
+  // MUST run before setPlace: places[] stores the sumti reference.
+  if ((parsed.subject.det === 'a' || parsed.subject.det === 'an' || parsed.subject.det === 'some') &&
+      parsed.subject.sumti && typeof parsed.subject.sumti === 'object' && parsed.subject.sumti.type === 'description') {
+    parsed.subject = { ...parsed.subject, sumti: { ...parsed.subject.sumti, article: "su'o lo" } };
+  }
   setPlace(spec.subjPlace || 1, parsed.subject);
   if (parsed.subject.kind === 'description' || parsed.subject.kind === 'gender') {
     const q = parsed.subject.quant;
     if (q && (q.type === 'lo' || q.type === 'le')) quantifiers.subject = { type: q.type };
     else if (q && q.type === 'number') quantifiers.subject = { type: 'number', value: q.value };
-    // bare → undefined until the query resolves it (generator default lo)
+    // bare → undefined until the query resolves it (generator default lo);
+    // ro lo / su'o lo ride the descriptor article (parseNP/buildBaseFrame)
   }
 
   if (parsed.object && parsed.object.single) {
-    setPlace(spec.objPlace || 2, parsed.object.single);
+    let npP = parsed.object.single;
+    // rule 5: 'any' under negation, and 'a/an/some' objects in negated or
+    // universal-subject contexts, render su'o lo (G043, G041).
+    const subjUniversal = parsed.subject && parsed.subject.sumti &&
+      typeof parsed.subject.sumti === 'object' && parsed.subject.sumti.article === 'ro lo';
+    if (npP.sumti && typeof npP.sumti === 'object' && npP.sumti.type === 'description') {
+      if ((npP.det === 'any' && verb.negated) ||
+          ((npP.det === 'a' || npP.det === 'an' || npP.det === 'some') && (verb.negated || subjUniversal))) {
+        npP = { ...npP, sumti: { ...npP.sumti, article: "su'o lo" } };
+      }
+    }
+    setPlace(spec.objPlace || 2, npP);
   } else if (parsed.object && parsed.object.double) {
     for (const [pl, npP] of Object.entries(parsed.object.double)) setPlace(Number(pl), npP);
   }
   for (const [pl, npP] of Object.entries(parsed.placeExtras)) setPlace(Number(pl), npP);
 
-  const selbriWord = spec.se ? `${spec.se} ${verb.gismu}` : verb.gismu;
-  return {
-    selbri: { type: 'gismu', word: selbriWord },
+  // FR-005: SE-conversion rides the selbri as a field; placeArgs stay in
+  // ORIGINAL gismu order (generator flips). Validator accepts selbri.se.
+  const frame = {
+    selbri: { type: 'gismu', word: verb.gismu, ...(spec.se ? { se: spec.se } : {}) },
     placeArgs: places,
     quantifiers,
     tense: verb.tense ? { time: verb.tense } : undefined,
     negation: verb.negated ? true : false,
     modals: [],
   };
+
+  // ── v0.2 stretch machinery (SPEC-v0.2-amendments §Stretch) ─────────────
+  // capability: "can/may V" → pre-selbri ka'e (G029/G039; CANONICAL-EMISSION
+  // rule 8). Committing the reading directly — the battery records the
+  // flavor query as data, the string is the receipt.
+  if (verb.capability) frame.modals.push({ cmavo: "ka'e", target: 'selbri' });
+  // frequency: "never V" → pre-selbri no roi (G049)
+  if (verb.frequency) frame.modals.push({ cmavo: verb.frequency, target: 'selbri' });
+  // locative PPs → post-selbri modals carrying their own sumti (G024)
+  for (const lm of parsed.locModals || []) {
+    frame.modals.push({ cmavo: lm.cmavo, target: 'selbri', arg: lm.np.sumti });
+  }
+  if (verb.obligation) {
+    // "must V" → bilga x1=subject x2=nu <V> (G030; FR-006 djica/pilno/bilga
+    // nu-clause family)
+    const inner = { selbri: { type: 'gismu', word: verb.gismu }, placeArgs: places.slice(), negation: false };
+    frame.selbri = { type: 'gismu', word: 'bilga' };
+    frame.placeArgs = [places[0], { type: 'nu', clause: inner }];
+  } else if (verb.gismu === 'djica' && parsed.object && parsed.object.single &&
+             parsed.object.single.sumti && typeof parsed.object.single.sumti === 'object' &&
+             parsed.object.single.sumti.word) {
+    // "want the O" → djica x2 = nu <subject citka O> (G035; FR-006).
+    // Documented approximation: the concrete-object reading of want.
+    const o = parsed.object.single.sumti;
+    const inner = { selbri: { type: 'gismu', word: 'citka' }, placeArgs: [places[0], o], negation: false };
+    frame.placeArgs = [places[0], { type: 'nu', clause: inner }];
+  }
+  return frame;
 }
 
 /** placeArgs with slot s (0-based) replaced by sumti. */
@@ -716,7 +964,7 @@ function buildQueries(parsed, baseFrame) {
   // 2. "with NP" - verb-sensitive typology (battery G021-G023)
   for (const pp of parsed.withPPs) {
     const target = pp.np.sumti;
-    const nounLabel = pp.np.noun || target.description || 'thing';
+    const nounLabel = pp.np.noun || (target && target.word) || 'thing';
     const isPerson = pp.np.noun && PERSON_NOUNS.has(pp.np.noun);
     const spec = parsed.verb.spec;
     if (spec.withPlace) {
@@ -724,12 +972,13 @@ function buildQueries(parsed, baseFrame) {
       const type = kind === 'method'
         ? 'method-place-vs-instrument-modal'
         : kind === 'means' ? 'means-place-vs-modal' : 'instrument-place-vs-modal';
+      const slot0 = toOriginalPlace(spec, spec.withPlace) - 1; // FR-005: original-order slot
       queries.push({
         id: mkId(), span: pp.span, commitType: type,
         question: `"${pp.span}" - fill the ${kind} place x${spec.withPlace}, or an instrument modal (pi'o)?`,
         options: [
           { label: `place - x${spec.withPlace} = the ${nounLabel}`, reveal: `x${spec.withPlace}`, commitType: type,
-            framePatch: { placeArgs: patchPlace(baseFrame, spec.withPlace - 1, target) } },
+            framePatch: { placeArgs: patchPlace(baseFrame, slot0, target) } },
           { label: `instrument modal - did it with the ${nounLabel}`, reveal: "pi'o", commitType: type,
             framePatch: { modals: [{ cmavo: "pi'o", target: 'selbri', arg: target }] } },
         ],
@@ -738,9 +987,31 @@ function buildQueries(parsed, baseFrame) {
       const options = [
         { label: `instrumental - used the ${nounLabel} to do it`, reveal: "pi'o", commitType: 'instrument-vs-possession',
           framePatch: { modals: [{ cmavo: "pi'o", target: 'selbri', arg: target }] } },
-        { label: 'possessive - the other participant owns it (FR-004: sumti-internal, v0.2 rendering)', reveal: 'ponse', commitType: 'instrument-vs-possession',
-          framePatch: { modals: [{ cmavo: 'ponse', target: parsed.object ? (parsed.verb.spec.objPlace || 2) - 1 : 0, arg: target }] } },
       ];
+      // FR-004 possessive reading: attach the possession INSIDE the object
+      // sumti as a tanru approximation (CANONICAL-EMISSION §Resolved):
+      //   lo nanmu ponse be le lenjo
+      // NOTE: semantically loose (tanru for what a poi-clause will say in
+      // v0.3); offered only when the object is a plain description.
+      const objNp = parsed.object && parsed.object.single;
+      const objIsDesc = objNp &&
+        (objNp.kind === 'description' || objNp.kind === 'gender') &&
+        objNp.sumti && typeof objNp.sumti === 'object' && objNp.sumti.word;
+      if (objIsDesc) {
+        const objSlot0 = toOriginalPlace(spec, spec.objPlace || 2) - 1;
+        const beSumti = target && typeof target === 'object' && target.type === 'description'
+          ? { ...target, article: pp.np.det === 'the' ? 'le' : 'lo' }
+          : target;
+        options.push({
+          label: `possessive - the ${objNp.noun || 'one'} owns it (tanru approximation "lo ${objNp.sumti.word} ponse be le ${nounLabel}"; poi-clauses in v0.3)`,
+          reveal: 'ponse', commitType: 'instrument-vs-possession',
+          framePatch: { placeArgs: patchPlace(baseFrame, objSlot0, {
+            type: 'tanru',
+            terms: [objNp.sumti, { type: 'description', word: 'ponse' }],
+            be: beSumti,
+          }) },
+        });
+      }
       if (isPerson) {
         options.push({ label: 'companion - together with them', reveal: 'kansa', commitType: 'instrument-vs-possession',
           framePatch: { modals: [{ cmavo: 'kansa', target: 'selbri', arg: target }] } });

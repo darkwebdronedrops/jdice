@@ -62,10 +62,19 @@ async function main() {
   const generateMod = tryRequire('src/generate.js');
   const verifyMod = tryRequire('src/verify.js', { silent: true }); // pulls in `lojban`
   const frameMod = tryRequire('src/frame/index.js') || tryRequire('src/frame.js');
+  // v0.2 (FR-022 acceptance): the golden battery must pass the frame
+  // builder's validator before generation — src/frame/validate.js is the
+  // landed validator module.
+  const validateMod = tryRequire('src/frame/validate.js');
 
   const generate = generateMod && (generateMod.generate || generateMod.default);
   const verify = verifyMod && (verifyMod.verify || verifyMod.default);
-  const validateFrame = frameMod && (frameMod.validate || frameMod.validateFrame);
+  const validateFrame =
+    (validateMod && (validateMod.validate || validateMod.validateFrame)) ||
+    (frameMod && (frameMod.validate || frameMod.validateFrame));
+  // query auto-commit (v0.2 ship gate) merges option framePatches the same
+  // way the interactive CLI does.
+  const mergePatch = (human && human.mergePatch) || ((base, patch) => patch);
 
   let battery = [];
   let batteryNote = null;
@@ -112,17 +121,30 @@ async function main() {
     }
 
     if (res.status === 'queries') {
-      const fired = (res.queries || []).map((q) => ({ span: q.span, type: q.commitType || q.id }));
       const expected = c.expected_queries || [];
       const matched = expected.filter((e) =>
         res.queries.some((q) => q.span === e.span && (q.commitType === e.type || q.id === e.type)));
-      const notes = [
+      const qNotes = [
         `fired ${res.queries.length} query(ies): ${res.queries.map((q) => `[${q.span}]`).join(', ') || '(none)'}`,
         expected.length ? `expected_queries matched: ${matched.length}/${expected.length}` : 'case expected no queries',
       ].join('; ');
-      results.push({ ...rec, status: 'queries-fired', actual: null, expected: c.expected_jbo, 'diff-notes': notes, queries: res.queries });
-      counts['queries-fired']++;
-      continue;
+      // v0.2 ship gate (SPEC-v0.2-amendments §pass bar): G001–G023 are
+      // "query + committed" — resolve every fired query with its FIRST
+      // option (the battery's committed reading; the divergence filter in
+      // the interpreter guarantees options are string-distinct) and fall
+      // through to the committed path so the exact string is compared too.
+      if (typeof c.expected_jbo === 'string') {
+        let frame = res.frame;
+        for (const q of res.queries) {
+          const opt = q.options && q.options[0];
+          if (opt && opt.framePatch) frame = mergePatch(frame, opt.framePatch);
+        }
+        res = { status: 'committed', frame, resolutions: [], _qNotes: qNotes };
+      } else {
+        results.push({ ...rec, status: 'queries-fired', actual: null, expected: c.expected_jbo, 'diff-notes': qNotes, queries: res.queries });
+        counts['queries-fired']++;
+        continue;
+      }
     }
 
     if (res.status === 'out-of-scope') {
@@ -150,19 +172,9 @@ async function main() {
     let ver = null;
     try {
       if (validateFrame) {
-        try {
-          validateFrame(res.frame);
-        } catch (ve) {
-          // SE-converted selbri words ('te vecnu') etc. are known schema gaps
-          // owned by C1's validator (FR-005 / wire flaws) — not interpreter bugs.
-          if (/unknown gismu|not in data/.test(ve.message)) {
-            results.push({ ...rec, status: 'pending-dependency', actual: null, expected: c.expected_jbo,
-              'diff-notes': `frame validator rejected selbri word (C1 schema gap, see wire/flaws): ${ve.message}`, frame: res.frame });
-            counts['pending-dependency']++;
-            continue;
-          }
-          throw ve;
-        }
+        // v0.2: the validator accepts the full CANONICAL-EMISSION place-args
+        // value model (FR-022); any rejection here is a real frame defect.
+        validateFrame(res.frame);
       }
       jbo = generate(res.frame);
       ver = verify(jbo);
@@ -185,6 +197,7 @@ async function main() {
     } else {
       notes = `string mismatch: got "${jbo}"`;
     }
+    if (res._qNotes) notes = res._qNotes + ' || ' + notes;
     results.push({
       ...rec, status: pass ? 'pass' : 'fail', actual: jbo, expected: c.expected_jbo,
       'diff-notes': notes,

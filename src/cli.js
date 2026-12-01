@@ -142,6 +142,35 @@ function realizeFrame(frame) {
   return { ok: true, output };
 }
 
+/** FR-011 (SPEC v0.2 amendment): ONE retry from the interpreter with parse
+ *  error context; a second failure is a hard fail. No unbounded loops.
+ *  HumanQueryBackend is deterministic (it ignores ctx.parseError and yields
+ *  the same frame — detected here as JSON identity → immediate hard fail);
+ *  the context is wired for LLMBackend, which can actually react to it. */
+async function realizeWithOneRetry(text, ctx, frame) {
+  const first = realizeFrame(frame);
+  if (first.ok || !first.output) return first; // no parse error to react to
+  const retryCtx = Object.assign({}, ctx, {
+    parseError: { output: first.output, error: first.error },
+  });
+  let res2;
+  try {
+    res2 = await human.interpret(text, retryCtx);
+  } catch (e) {
+    return { ok: false, error: `verify retry threw: ${e.message}`, output: first.output };
+  }
+  const frame2 = res2 && (res2.frame || res2.baseFrame);
+  if (!frame2 || JSON.stringify(frame2) === JSON.stringify(frame)) {
+    return first; // deterministic interpreter: same frame, no point re-realizing
+  }
+  const second = realizeFrame(frame2);
+  if (second.ok) {
+    process.stderr.write('jdice: verify retry succeeded after parse error (FR-011).\n');
+    return second;
+  }
+  return { ok: false, error: `verify retry failed (FR-011): ${second.error}`, output: second.output || first.output };
+}
+
 function applyChoices(baseFrame, queries, answers) {
   // answers: array of option indexes (numbers) parallel to queries; undefined = unanswered
   let frame = baseFrame;
@@ -219,7 +248,7 @@ async function runInteractive(text, trust) {
     return;
   }
 
-  const done = realizeFrame(frame);
+  const done = await realizeWithOneRetry(text, ctx, frame);
   if (!done.ok) {
     if (done.output) {
       // generator produced a string but the gate rejected it — show both, fail hard
@@ -300,7 +329,7 @@ async function runBatch(file, trust) {
       if (trust) {
         let frame = res.frame || res.baseFrame;
         frame = applyChoices(frame, queries, queries.map(() => 0));
-        const done = realizeFrame(frame);
+        const done = await realizeWithOneRetry(line, ctx, frame);
         if (done.ok) {
           log(buildRecord(line, { status: 'committed', output_string: done.output, auto_committed: true }));
           logIfAvailable(buildRecord(line, { status: 'committed', output_string: done.output, auto_committed: true }));
@@ -316,7 +345,7 @@ async function runBatch(file, trust) {
       continue;
     }
     // committed
-    const done = realizeFrame(res.frame);
+    const done = await realizeWithOneRetry(line, ctx, res.frame);
     if (done.ok) {
       log(buildRecord(line, { status: 'committed', output_string: done.output }));
       logIfAvailable(buildRecord(line, { status: 'committed', output_string: done.output }));
